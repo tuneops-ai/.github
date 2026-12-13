@@ -1,4 +1,5 @@
 # Self-hosted Renovate
+# (B-eec44 AC-2 probe: this line exists only on an unmerged test branch.)
 #
 # Background: Mend's hosted Renovate App (id 136786406) is installed on the
 # org with `repository_selection: all` and the right permissions, but the

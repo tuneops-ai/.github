@@ -46,3 +46,5 @@ When Phase 2 of the CI/CD master plan lands, this repo will expand to include:
 - Stricter rangeStrategy + automerge policies per the F-09cb6 versioning tier
 - Possibly community/PR templates (CONTRIBUTING.md, ISSUE_TEMPLATE/) shared
   across all tuneops-ai repos
+
+<!-- B-eec44 AC-2 probe: unmerged test branch -->

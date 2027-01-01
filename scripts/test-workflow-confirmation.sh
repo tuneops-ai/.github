@@ -49,6 +49,49 @@ judge "an edit of the judge itself needs a block" 1 "no '## Workflow confirmatio
 judge "an action change needs one too" 1 "no '## Workflow confirmation' block" zavale "no block" \
   .github/actions/x/action.yml
 
+# ── B-1bc4e (AC-B-1bc4e-2): structural guard on workflow-confirmation-base.yml ─────────────────────────────────────
+# This section reads the workflow's source on purpose (a structural guard): the property is about what the file
+# does not contain. The check runs on pull_request_target, so the workflow and the judge come from main, with a read
+# token; it must never check out or run anything from the PR, or a PR could run its own code with that token and
+# pass its own check. BASE_WF overrides the file (the planted variants below show each rule fails).
+BASE_WF="${BASE_WF:-$HERE/../.github/workflows/workflow-confirmation-base.yml}"
+
+# guard <file>: prints one line per rule broken; empty output = safe.
+guard() {
+  local f=$1
+  [ -f "$f" ] || { echo "no $f"; return; }
+  grep -q '^  pull_request_target:' "$f" || echo "not triggered on pull_request_target"
+  grep -q '^  pull_request:' "$f" && echo "also triggered on pull_request (that run would use the PR's own copy)"
+  grep -nE 'github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref|refs/pull/' "$f" | sed 's/^/names a PR ref: line /'
+  grep -nE '^[[:space:]]*ref:' "$f" | sed 's/^/checks out an explicit ref (default is the base branch): line /'
+  grep -nE '^[[:space:]]*(contents|pull-requests|actions|checks|statuses|issues|id-token|packages):[[:space:]]*write' "$f" \
+    | sed 's/^/grants write: line /'
+  grep -q 'bash scripts/workflow-confirmation.sh' "$f" || echo "does not run the base judge scripts/workflow-confirmation.sh"
+  return 0
+}
+
+structural() { # structural <name> <want: safe|unsafe> <file> [pattern]
+  local name=$1 want=$2 f=$3 pat=${4:-} out
+  out=$(guard "$f")
+  if { [ "$want" = safe ] && [ -z "$out" ]; } || { [ "$want" = unsafe ] && [ -n "$out" ] && { [ -z "$pat" ] || grep -q -- "$pat" <<<"$out"; }; }; then
+    good=$((good + 1)); echo "ok: $name"
+  else
+    bad=$((bad + 1)); echo "FAIL $name (want $want)"; printf '    %s\n' "$out"
+  fi
+}
+
+structural "the base workflow runs only main's judge, never the PR's code" safe "$BASE_WF"
+if [ -f "$BASE_WF" ]; then
+  sed 's/^  pull_request_target:/  pull_request:/' "$BASE_WF" >"$WORK/wf1.yml"
+  structural "planted: triggered on pull_request" unsafe "$WORK/wf1.yml" "also triggered on pull_request"
+  awk '{print} /uses: actions\/checkout@/ {print "        with: {ref: ${{ github.event.pull_request.head.sha }}}"}' "$BASE_WF" >"$WORK/wf2.yml"
+  structural "planted: a checkout of the PR head" unsafe "$WORK/wf2.yml" "names a PR ref"
+  sed 's/pull-requests: read/pull-requests: write/' "$BASE_WF" >"$WORK/wf3.yml"
+  structural "planted: a write grant" unsafe "$WORK/wf3.yml" "grants write"
+  sed 's#bash scripts/workflow-confirmation.sh#bash head/scripts/workflow-confirmation.sh#' "$BASE_WF" >"$WORK/wf4.yml"
+  structural "planted: running a PR-side copy of the judge" unsafe "$WORK/wf4.yml" "does not run the base judge"
+fi
+
 echo
 echo "passed: $good  failed: $bad"
 [ "$bad" -eq 0 ]

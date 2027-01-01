@@ -1,0 +1,42 @@
+# Workflow confirmation (base) — B-1bc4e.
+#
+# The same rule as workflow-confirmation.yml (B-eec44, C-16037): a PR touching .github/workflows/**,
+# .github/actions/** or the judge carries a '## Workflow confirmation' block naming a listed confirmer who is its
+# author, with a head: prefix of its current head.
+#
+# This one runs on pull_request_target, so GitHub takes THIS FILE and the judge from main, never from the PR: a PR
+# that rewrites the check, or the judge, is still judged by main's copy. That is why it must never check out or run
+# anything from the PR (a privileged job running untrusted code): the checkout below has no ref (the default is the
+# base branch), the token is read-only, and the judge reads the PR's body, author, head and file list through the
+# API only. scripts/test-workflow-confirmation.sh carries a structural guard for exactly that.
+#
+# Rollout (CEO chip 2027-01-01): this file lands beside workflow-confirmation.yml; then the required check moves from
+# "Workflow confirmation (local)" to "Workflow confirmation (base)"; then the old pull_request workflow is deleted.
+name: Workflow confirmation (base)
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  confirm:
+    name: Workflow confirmation (base)
+    runs-on: ubuntu-latest # runner-policy: public repo; the org's self-hosted runners never take public repos' jobs (B-eec44)
+    timeout-minutes: 5
+    steps:
+      - name: Check out main's judge (the base branch; never the PR)
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Check the confirmation block
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          CONFIRMERS: zavale
+        run: bash scripts/workflow-confirmation.sh

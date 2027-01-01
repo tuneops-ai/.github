@@ -1,4 +1,5 @@
 {
+  "notARealOption": true,
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "TuneOps org-level Renovate preset. Encodes the policy from tuneops-docs/workspace/design/RENOVATE_POLICY.md (Phase 0 decisions D1-D3) and the versioning tiers from tuneops-workspace/.claude/rules/versioning-policy.md (F-09cb6). Consumed by every tuneops-ai repo via `extends: [\"github>tuneops-ai/.github:renovate-config\"]`. B-9260e revival (CEO 2026-11-10): Renovate opens PRs and merges nothing; third-party dependencies only — github.com/tuneops-ai/** belongs to the Go bump bot (deps/tuneops-bump).",
   "extends": [

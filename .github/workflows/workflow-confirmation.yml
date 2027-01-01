@@ -12,6 +12,11 @@
 # A new push needs a fresh block. The body and head are read live from the API, so a re-run judges the
 # current PR, not the event that started it. Not checked (accepted, B-eec44): that the block lists the
 # surfaces the diff really changes — the AtTune workflow-surface banner names them at session time.
+#
+# C-16037: the judge is scripts/workflow-confirmation.sh (tested by scripts/test-workflow-confirmation.sh). It runs
+# from the PR's BASE commit, so a PR is never judged by its own edit of the judge; the judge also counts itself as a
+# protected path, so editing it needs a confirmation. Only a base with no judge (the PR that added it) falls back to
+# the PR's copy, and the log says so.
 name: Workflow confirmation (local)
 
 on:
@@ -28,6 +33,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Check out the judge at the base commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Check out the PR's scripts (used only when the base has no judge)
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+          sparse-checkout: scripts
+          persist-credentials: false
       - name: Check the confirmation block
         env:
           GH_TOKEN: ${{ github.token }}
@@ -36,42 +55,10 @@ jobs:
           CONFIRMERS: zavale
         run: |
           set -euo pipefail
-          pr_json=$(gh api "repos/$REPO/pulls/$PR")
-          author=$(jq -r '.user.login' <<<"$pr_json")
-          head_sha=$(jq -r '.head.sha' <<<"$pr_json")
-          body=$(jq -r '.body // ""' <<<"$pr_json" | tr -d '\r')
-
-          touched=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename' \
-            | grep -E '^\.github/(workflows|actions)/' || true)
-          if [ -z "$touched" ]; then
-            echo "No workflow or action file changed: nothing to confirm."
-            exit 0
+          judge=base/scripts/workflow-confirmation.sh
+          if [ ! -f "$judge" ]; then
+            echo "::notice title=Workflow confirmation (local)::the base commit has no judge; using this PR's copy (only the PR that adds it, C-16037)"
+            judge=head/scripts/workflow-confirmation.sh
           fi
-          echo "Workflow/action files changed:"
-          printf '  %s\n' "${touched//$'\n'/$'\n'  }"
-
-          block=$(awk '/^## Workflow confirmation[[:space:]]*$/{f=1;next} /^## /{f=0} f' <<<"$body")
-          fail() {
-            echo "::error title=Workflow confirmation (local)::$1"
-            echo "Add to the PR body, as the PR's author ($author):"
-            echo "## Workflow confirmation"
-            echo "confirmed-by: $author"
-            echo "head: ${head_sha:0:7}"
-            exit 1
-          }
-          [ -n "$block" ] || fail "no '## Workflow confirmation' block in the PR body"
-
-          by=$(sed -n 's/^confirmed-by:[[:space:]]*\([^[:space:]]*\).*/\1/p' <<<"$block" | head -1)
-          head=$(sed -n 's/^head:[[:space:]]*\([0-9a-fA-F]*\).*/\1/p' <<<"$block" | head -1)
-
-          case ",$CONFIRMERS," in
-            *",$by,"*) ;;
-            *) fail "confirmed-by '$by' is not a listed confirmer ($CONFIRMERS)" ;;
-          esac
-          [ "$by" = "$author" ] || fail "confirmed-by '$by' is not the PR's author '$author'"
-          [ "${#head}" -ge 7 ] || fail "head '$head' is shorter than 7 hex characters"
-          case "$head_sha" in
-            "$head"*) ;;
-            *) fail "head '$head' is not the PR's current head ${head_sha:0:7} (a new push needs a fresh block)" ;;
-          esac
-          echo "Confirmed by $by at head ${head_sha:0:7}."
+          [ -f "$judge" ] || { echo "::error title=Workflow confirmation (local)::no judge in the base or the PR"; exit 1; }
+          bash "$judge"

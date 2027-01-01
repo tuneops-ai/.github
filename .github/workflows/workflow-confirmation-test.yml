@@ -1,0 +1,32 @@
+# Workflow confirmation judge tests — C-16037.
+#
+# Runs scripts/test-workflow-confirmation.sh: the judge (scripts/workflow-confirmation.sh) on fixture PRs, no
+# network. GitHub-hosted (this repo is public). Cost: one job, < 1 min, only on PRs that change the judge, its test
+# or this workflow.
+name: Workflow confirmation tests
+
+on:
+  pull_request:
+    paths:
+      - "scripts/workflow-confirmation.sh"
+      - "scripts/test-workflow-confirmation.sh"
+      - ".github/workflows/workflow-confirmation*.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Workflow confirmation judge tests
+    runs-on: ubuntu-latest # runner-policy: public repo; the org's self-hosted runners never take public repos' jobs (B-eec44)
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Judge fixture tests
+        run: bash scripts/test-workflow-confirmation.sh

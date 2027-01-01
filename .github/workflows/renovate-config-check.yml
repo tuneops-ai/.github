@@ -1,0 +1,55 @@
+# Renovate config check — C-16037.
+#
+# renovate-config.json is the org preset every repo extends, and renovate-self-hosted.json5 configures the weekly
+# self-hosted run (renovate.yml). A broken edit used to surface only at that Monday run, as Renovate failing org-wide
+# (B-9260e went unnoticed for four months). This runs Renovate's own validator, the same version renovate.yml runs,
+# on every PR that changes either file:
+#   - the preset as a repository config (copied in as renovate.json: a file named on the command line is read as
+#     global config, whose options differ);
+#   - the self-hosted file as the global config it is (RENOVATE_CONFIG_FILE).
+# --strict also fails on options that need migrating. Cost: one job, about 1 min, only on those PRs.
+name: Renovate config check
+
+on:
+  pull_request:
+    paths:
+      - "renovate-config.json"
+      - "renovate-self-hosted.json5"
+      - ".github/workflows/renovate-config-check.yml"
+      - ".github/workflows/renovate.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RENOVATE_VERSION: "44.227.3" # keep equal to renovate.yml's renovate-version
+
+jobs:
+  validate:
+    name: Renovate config validator
+    runs-on: ubuntu-latest # runner-policy: public repo; the org's self-hosted runners never take public repos' jobs (B-eec44)
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: The pinned version is renovate.yml's
+        run: |
+          set -euo pipefail
+          used=$(sed -n 's/^[[:space:]]*renovate-version:[[:space:]]*\([0-9.]*\).*/\1/p' .github/workflows/renovate.yml)
+          [ "$used" = "$RENOVATE_VERSION" ] || { echo "::error::renovate.yml runs $used, this check pins $RENOVATE_VERSION"; exit 1; }
+      - name: The org preset, as a repository config
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          cp renovate-config.json "$dir/renovate.json"
+          cd "$dir"
+          npx --yes --package "renovate@$RENOVATE_VERSION" -- renovate-config-validator --strict
+      - name: The self-hosted file, as global config
+        env:
+          RENOVATE_CONFIG_FILE: renovate-self-hosted.json5
+        run: npx --yes --package "renovate@$RENOVATE_VERSION" -- renovate-config-validator --strict
